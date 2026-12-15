@@ -1,6 +1,7 @@
 // Surat Keluar Module - Sistem Penomoran Digital & Kodifikasi Perbup Luwu Timur No. 69 Tahun 2023
 const SuratKeluarModule = {
   currentFilter: 'all',
+  selectedYear: String(new Date().getFullYear()),
 
   // Master Kode Klasifikasi Khusus BKPSDM Berdasarkan Perbup Luwu Timur No. 69 Tahun 2023 (Teks Uraian 100% Sesuai Lampiran Perbup)
   POPULAR_CODES: [
@@ -162,7 +163,8 @@ const SuratKeluarModule = {
 
   // Hitung nomor urut surat keluar berikutnya berdasarkan nomor surat riil terakhir
   getNextUrutNumber(list = null) {
-    const items = list || Store.state.surat_keluar || [];
+    const year = String(new Date().getFullYear());
+    const items = (list || Store.state.surat_keluar || []).filter(item => String(item.no_surat_keluar || '').endsWith(`/${year}`));
     for (const item of items) {
       const m = (item.no_surat_keluar || '').match(/\/0*(\d+)\//);
       if (m) {
@@ -173,7 +175,7 @@ const SuratKeluarModule = {
         }
       }
     }
-    return (items.length || 0) + 1;
+    return 1;
   },
 
   render() {
@@ -182,11 +184,12 @@ const SuratKeluarModule = {
 
     const isAuth = Store.state.isLoggedIn;
     const allList = Store.state.surat_keluar || [];
-    const filteredList = this.getFilteredList(allList);
+    const yearList = this.selectedYear === 'all' ? allList : allList.filter(item => String(item.no_surat_keluar || '').endsWith(`/${this.selectedYear}`));
+    const filteredList = this.getFilteredList(yearList);
 
     // Hitung nomor terakhir & estimasi nomor berikutnya secara real-time
-    const lastItem = allList[0];
-    const nextUrut = this.getNextUrutNumber(allList);
+    const lastItem = yearList[0];
+    const nextUrut = this.getNextUrutNumber(this.selectedYear === 'all' ? allList : yearList);
     const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
     const monthRomawi = romawi[new Date().getMonth()];
     const year = new Date().getFullYear();
@@ -214,6 +217,9 @@ const SuratKeluarModule = {
             <div style="position:relative; width: 250px;">
               <input type="text" id="search-sk" class="form-control" placeholder="Cari nomor/perihal/kode..." oninput="SuratKeluarModule.filterTable()">
             </div>
+            <select class="form-control" style="width:130px;" onchange="SuratKeluarModule.setYear(this.value)">
+              ${this.getAvailableYears(allList).map(year => `<option value="${year}" ${String(this.selectedYear) === String(year) ? 'selected' : ''}>${year === 'all' ? 'Semua Tahun' : year}</option>`).join('')}
+            </select>
             ${isAuth ? `
               <button class="btn btn-primary" onclick="SuratKeluarModule.openCreateModal()">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
@@ -329,6 +335,20 @@ const SuratKeluarModule = {
   setFilter(filterType) {
     this.currentFilter = filterType;
     this.render();
+  },
+
+  setYear(year) {
+    this.selectedYear = year;
+    this.render();
+  },
+
+  getAvailableYears(list) {
+    const years = new Set([String(new Date().getFullYear())]);
+    (list || []).forEach(item => {
+      const match = String(item.no_surat_keluar || '').match(/\/(\d{4})$/);
+      if (match) years.add(match[1]);
+    });
+    return ['all', ...Array.from(years).sort((a, b) => Number(b) - Number(a))];
   },
 
   isRahasiaEntry(kode, perihal = '', sifat = '') {
@@ -480,7 +500,9 @@ const SuratKeluarModule = {
 
   filterTable() {
     const q = (document.getElementById('search-sk')?.value || '').toLowerCase();
-    let list = this.getFilteredList(Store.state.surat_keluar || []);
+    const allList = Store.state.surat_keluar || [];
+    const yearList = this.selectedYear === 'all' ? allList : allList.filter(item => String(item.no_surat_keluar || '').endsWith(`/${this.selectedYear}`));
+    let list = this.getFilteredList(yearList);
     if (q) {
       list = list.filter(s => 
         s.no_agenda.toLowerCase().includes(q) ||

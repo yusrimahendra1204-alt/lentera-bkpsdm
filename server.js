@@ -667,23 +667,26 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/surat-keluar' && method === 'POST') {
         const body = await parseBody(req);
         const newId = (appState.surat_keluar.length ? Math.max(...appState.surat_keluar.map(s => s.id)) : 0) + 1;
-        const noAgenda = `SK-${CURRENT_YEAR}-${String(newId).padStart(3, '0')}`;
+        const year = new Date().getFullYear();
+        const noAgenda = `SK-${year}-${String(newId).padStart(3, '0')}`;
         const kode = body.kode_klasifikasi || '000';
         const kodeUsulan = body.kode_usulan_bidang ? body.kode_usulan_bidang.trim() : kode;
         const statusKomparasi = body.status_komparasi_kode || (kodeUsulan !== kode ? 'Dikoreksi Sistem' : 'Sesuai Standar');
 
         let maxUrut = 0;
+        let yearCount = 0;
         for (const r of (appState.surat_keluar || [])) {
+          if (!String(r.no_surat_keluar || '').endsWith(`/${year}`)) continue;
+          yearCount++;
           const m = (r.no_surat_keluar || '').match(/\/0*(\d+)\//);
           if (m) {
             const num = parseInt(m[1], 10);
             if (num < 2000 && num > maxUrut) maxUrut = num;
           }
         }
-        const nextUrut = maxUrut > 0 ? maxUrut + 1 : (appState.surat_keluar.length || 0) + 1;
+        const nextUrut = maxUrut > 0 ? maxUrut + 1 : yearCount + 1;
         const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
         const monthRomawi = romawi[new Date().getMonth()];
-        const year = new Date().getFullYear();
         const formattedUrut = String(nextUrut).padStart(3, '0');
         const noSurat = `${kode}/${formattedUrut}/BKPSDM/${monthRomawi}/${year}`;
 
@@ -756,18 +759,21 @@ const server = http.createServer(async (req, res) => {
       if (pathname === '/api/surat-tugas' && method === 'POST') {
         const body = await parseBody(req);
         const newId = (appState.surat_tugas.length ? Math.max(...appState.surat_tugas.map(x => x.id)) : 0) + 1;
+        const tahun = new Date().getFullYear();
         let maxUrut = 0;
+        let yearCount = 0;
         for (const r of (appState.surat_tugas || [])) {
+          if (!String(r.no_surat_tugas || '').endsWith(`/${tahun}`)) continue;
+          yearCount++;
           const m = (r.no_surat_tugas || '').match(/\/0*(\d+)\//);
           if (m) {
             const num = parseInt(m[1], 10);
             if (num < 2000 && num > maxUrut) maxUrut = num;
           }
         }
-        const nextUrut = maxUrut > 0 ? maxUrut + 1 : (appState.surat_tugas.length || 0) + 1;
+        const nextUrut = maxUrut > 0 ? maxUrut + 1 : yearCount + 1;
         const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
         const bulanRomawi = romawi[new Date().getMonth()];
-        const tahun = new Date().getFullYear();
         const noSpt = body.no_surat_tugas || `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${bulanRomawi}/${tahun}`;
 
         const newSpt = {

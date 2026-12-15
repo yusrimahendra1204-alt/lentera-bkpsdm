@@ -1,9 +1,11 @@
 // Surat Tugas (SPT) Module - Sistem Informasi Persuratan BKPSDM Luwu Timur
 // Alur Bisnis: Bidang menyusun naskah fisik SPT mandiri. Subbag Umum HANYA MENCATAT agenda & menerbitkan nomor SPT resmi terpusat.
 const SuratTugasModule = {
+  selectedYear: String(new Date().getFullYear()),
   // Hitung nomor urut SPT berikutnya murni dari nomor registrasi riil tertinggi (tanpa offset dummy)
   getNextUrutNumber(list = null) {
-    const items = list || Store.state.surat_tugas || [];
+    const year = String(new Date().getFullYear());
+    const items = (list || Store.state.surat_tugas || []).filter(item => String(item.no_surat_tugas || '').endsWith(`/${year}`));
     let max = 0;
     for (const item of items) {
       const m = (item.no_surat_tugas || '').match(/\/0*(\d+)\//);
@@ -14,17 +16,18 @@ const SuratTugasModule = {
         }
       }
     }
-    return max > 0 ? max + 1 : (items.length || 0) + 1;
+    return max > 0 ? max + 1 : 1;
   },
 
   render() {
     const container = document.getElementById('view-surat-tugas');
     if (!container) return;
 
-    const list = Store.state.surat_tugas || [];
+    const allList = Store.state.surat_tugas || [];
+    const list = this.selectedYear === 'all' ? allList : allList.filter(item => String(item.no_surat_tugas || '').endsWith(`/${this.selectedYear}`));
     const isAuth = Store.state.isLoggedIn;
     const lastItem = list[0];
-    const nextUrut = this.getNextUrutNumber(list);
+    const nextUrut = this.getNextUrutNumber(this.selectedYear === 'all' ? allList : list);
     const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
     const monthRomawi = romawi[new Date().getMonth()];
     const year = new Date().getFullYear();
@@ -56,6 +59,13 @@ const SuratTugasModule = {
               🔐 Login Petugas
             </button>
           `}
+        </div>
+
+        <div style="margin:0 24px 16px; display:flex; justify-content:flex-end; align-items:center; gap:8px;">
+          <label for="spt-year-filter" style="font-size:12px; font-weight:700; color:#475569;">Tahun Penomoran</label>
+          <select id="spt-year-filter" class="form-control" style="width:130px;" onchange="SuratTugasModule.setYear(this.value)">
+            ${this.getAvailableYears(allList).map(year => `<option value="${year}" ${String(this.selectedYear) === String(year) ? 'selected' : ''}>${year === 'all' ? 'Semua Tahun' : year}</option>`).join('')}
+          </select>
         </div>
 
         <!-- Papan Pemantauan Nomor SPT (Anti Nomor Ganda & Estimasi Urut) -->
@@ -118,6 +128,20 @@ const SuratTugasModule = {
         </div>
       </div>
     `;
+  },
+
+  setYear(year) {
+    this.selectedYear = year;
+    this.render();
+  },
+
+  getAvailableYears(list) {
+    const years = new Set([String(new Date().getFullYear())]);
+    (list || []).forEach(item => {
+      const match = String(item.no_surat_tugas || '').match(/\/(\d{4})$/);
+      if (match) years.add(match[1]);
+    });
+    return ['all', ...Array.from(years).sort((a, b) => Number(b) - Number(a))];
   },
 
   renderRows(list) {

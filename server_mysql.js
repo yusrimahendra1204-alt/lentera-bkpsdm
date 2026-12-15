@@ -823,7 +823,8 @@ const server = http.createServer(async (req, res) => {
 
         let maxUrut = 0;
         const [allSK] = await db.getPool().execute(
-          'SELECT no_surat_keluar FROM surat_keluar'
+          'SELECT no_surat_keluar FROM surat_keluar WHERE no_surat_keluar LIKE ?',
+          [`%/${tahun}`]
         );
         for (const row of allSK) {
           const m = (row.no_surat_keluar || '').match(/\/0*(\d+)\//);
@@ -834,7 +835,7 @@ const server = http.createServer(async (req, res) => {
             }
           }
         }
-        const nextN = maxUrut > 0 ? maxUrut + 1 : (allSK.length || 0) + 1;
+        const nextN = maxUrut > 0 ? maxUrut + 1 : 1;
         const noUrut = String(nextN).padStart(3, '0');
         const noSurat = body.no_surat_keluar || `${kode}/${noUrut}/BKPSDM/${bulan}/${tahun}`;
         const kodeUsulan = body.kode_usulan_bidang || kode;
@@ -973,7 +974,7 @@ const server = http.createServer(async (req, res) => {
         const tahun = new Date().getFullYear();
         const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
         const bulanRomawi = romawi[new Date().getMonth()];
-        const allSpt = await db.query('SELECT no_surat_tugas FROM surat_tugas');
+        const allSpt = await db.query('SELECT no_surat_tugas FROM surat_tugas WHERE no_surat_tugas LIKE ?', [`%/${tahun}`]);
         let maxUrut = 0;
         for (const r of allSpt) {
           const m = (r.no_surat_tugas || '').match(/\/0*(\d+)\//);
@@ -982,7 +983,7 @@ const server = http.createServer(async (req, res) => {
             if (num < 2000 && num > maxUrut) maxUrut = num;
           }
         }
-        const nextUrut = maxUrut > 0 ? maxUrut + 1 : (allSpt.length || 0) + 1;
+        const nextUrut = maxUrut > 0 ? maxUrut + 1 : 1;
         const noSpt = body.no_surat_tugas ||
           `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${bulanRomawi}/${tahun}`;
         const [result] = await db.getPool().execute(`
