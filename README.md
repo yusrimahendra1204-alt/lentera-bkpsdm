@@ -28,8 +28,8 @@ Aplikasi web ini berjalan menggunakan **Node.js + Vanilla JavaScript**, sehingga
 
 1. **Unduh Proyek:**
    ```bash
-   git clone https://github.com/yusrimahendra1204-alt/persuratan-bkpsdm.git
-   cd persuratan-bkpsdm
+   git clone https://github.com/yusrimahendra1204-alt/lentera-bkpsdm.git
+   cd lentera-bkpsdm
    ```
    *(Atau ekstrak file `.zip` dari GitHub, lalu buka foldernya di VS Code via `File -> Open Folder`.)*
 
