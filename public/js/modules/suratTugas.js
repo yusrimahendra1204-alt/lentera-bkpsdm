@@ -2,21 +2,9 @@
 // Alur Bisnis: Bidang menyusun naskah fisik SPT mandiri. Subbag Umum HANYA MENCATAT agenda & menerbitkan nomor SPT resmi terpusat.
 const SuratTugasModule = {
   selectedYear: String(new Date().getFullYear()),
-  // Hitung nomor urut SPT berikutnya murni dari nomor registrasi riil tertinggi (tanpa offset dummy)
-  getNextUrutNumber(list = null) {
-    const year = String(new Date().getFullYear());
-    const items = (list || Store.state.surat_tugas || []).filter(item => String(item.no_surat_tugas || '').endsWith(`/${year}`));
-    let max = 0;
-    for (const item of items) {
-      const m = (item.no_surat_tugas || '').match(/\/0*(\d+)\//);
-      if (m) {
-        const num = parseInt(m[1], 10);
-        if (num < 2000 && num > max) {
-          max = num;
-        }
-      }
-    }
-    return max > 0 ? max + 1 : 1;
+  // Hitung nomor urut SPT berikutnya murni dari nomor registrasi riil tertinggi pada tahun target
+  getNextUrutNumber(list = null, targetYear = Store.getCurrentYear()) {
+    return Store.getNextUrutNumber(list || Store.state.surat_tugas || [], 'SPT', targetYear);
   },
 
   render() {
@@ -24,14 +12,13 @@ const SuratTugasModule = {
     if (!container) return;
 
     const allList = Store.state.surat_tugas || [];
-    const list = this.selectedYear === 'all' ? allList : allList.filter(item => String(item.no_surat_tugas || '').endsWith(`/${this.selectedYear}`));
+    const list = Store.filterByYear(allList, this.selectedYear, 'SPT');
     const isAuth = Store.state.isLoggedIn;
-    const lastItem = list[0];
-    const nextUrut = this.getNextUrutNumber(this.selectedYear === 'all' ? allList : list);
-    const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-    const monthRomawi = romawi[new Date().getMonth()];
-    const year = new Date().getFullYear();
-    const nextFormatPreview = `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${monthRomawi}/${year}`;
+    const previewYear = this.selectedYear === 'all' ? Store.getCurrentYear() : this.selectedYear;
+    const lastItem = Store.getLatestRecord(allList, 'SPT', this.selectedYear);
+    const nextUrut = this.getNextUrutNumber(allList, previewYear);
+    const monthRomawi = Store.getMonthRomawi();
+    const nextFormatPreview = `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${monthRomawi}/${previewYear}`;
 
     container.innerHTML = `
       <div class="card">
@@ -63,8 +50,8 @@ const SuratTugasModule = {
 
         <div style="margin:0 24px 16px; display:flex; justify-content:flex-end; align-items:center; gap:8px;">
           <label for="spt-year-filter" style="font-size:12px; font-weight:700; color:#475569;">Tahun Penomoran</label>
-          <select id="spt-year-filter" class="form-control" style="width:130px;" onchange="SuratTugasModule.setYear(this.value)">
-            ${this.getAvailableYears(allList).map(year => `<option value="${year}" ${String(this.selectedYear) === String(year) ? 'selected' : ''}>${year === 'all' ? 'Semua Tahun' : year}</option>`).join('')}
+          <select id="spt-year-filter" class="form-control" style="width:190px;" onchange="SuratTugasModule.setYear(this.value)">
+            ${Store.renderYearOptions(allList, 'SPT', this.selectedYear)}
           </select>
         </div>
 
@@ -120,7 +107,7 @@ const SuratTugasModule = {
         </div>
         <div class="card-footer">
           <span style="font-size:12.5px; color:var(--text-muted);">
-            Menampilkan <strong>${list.length}</strong> catatan agenda surat tugas terdaftar
+            Menampilkan <strong>${list.length}</strong> catatan surat tugas ${this.selectedYear === 'all' ? '(Semua Tahun)' : 'tahun ' + this.selectedYear} &bull; Total arsip tersimpan: <strong>${allList.length}</strong>
           </span>
           <button class="btn btn-outline btn-sm" onclick="App.navigate('laporan')">
             Cetak Rekap Agenda Surat Tugas
@@ -136,12 +123,7 @@ const SuratTugasModule = {
   },
 
   getAvailableYears(list) {
-    const years = new Set([String(new Date().getFullYear())]);
-    (list || []).forEach(item => {
-      const match = String(item.no_surat_tugas || '').match(/\/(\d{4})$/);
-      if (match) years.add(match[1]);
-    });
-    return ['all', ...Array.from(years).sort((a, b) => Number(b) - Number(a))];
+    return Store.getAvailableYears(list, 'SPT');
   },
 
   renderRows(list) {
@@ -222,12 +204,11 @@ const SuratTugasModule = {
     const body = document.getElementById('modal-body');
     const footer = document.getElementById('modal-footer');
 
-    const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-    const monthRomawi = romawi[new Date().getMonth()];
-    const year = new Date().getFullYear();
+    const year = Store.getCurrentYear();
+    const monthRomawi = Store.getMonthRomawi();
     const allSPT = Store.state.surat_tugas || [];
-    const lastItem = allSPT[0];
-    const nextUrut = this.getNextUrutNumber(allSPT);
+    const lastItem = Store.getLatestRecord(allSPT, 'SPT', year);
+    const nextUrut = this.getNextUrutNumber(allSPT, year);
     const defaultNoSpt = `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${monthRomawi}/${year}`;
 
     title.innerText = 'Pencatatan & Pengambilan Nomor Surat Tugas';
@@ -236,14 +217,14 @@ const SuratTugasModule = {
         <!-- Informasi Nomor SPT Terakhir & Urutan Real-time -->
         <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div>
-            <div style="font-size:10.5px; text-transform:uppercase; color:#166534; font-weight:700;">Nomor Surat Tugas Terakhir Terdaftar di Agenda:</div>
-            <div style="font-family:monospace; font-weight:800; font-size:13.5px; color:#15803d; margin-top:2px;">
-              ${lastItem ? lastItem.no_surat_tugas : '-'}
+            <div style="font-size:10.5px; text-transform:uppercase; color:#166534; font-weight:700;">Nomor Surat Tugas Terakhir Tahun ${year}:</div>
+            <div id="spt-modal-last-no" style="font-family:monospace; font-weight:800; font-size:13.5px; color:#15803d; margin-top:2px;">
+              ${lastItem ? lastItem.no_surat_tugas : `Belum ada data tahun ${year} (Mulai 001)`}
             </div>
           </div>
           <div style="text-align:right;">
             <div style="font-size:10.5px; text-transform:uppercase; color:#0369a1; font-weight:700;">Estimasi Urut Berikutnya:</div>
-            <div style="font-family:monospace; font-weight:800; font-size:13.5px; color:#0284c7; margin-top:2px;">
+            <div id="spt-modal-next-urut" style="font-family:monospace; font-weight:800; font-size:13.5px; color:#0284c7; margin-top:2px;">
               Urutan Ke-${nextUrut} (Murni +1)
             </div>
           </div>
@@ -284,7 +265,7 @@ const SuratTugasModule = {
 
         <div class="form-group">
           <label class="form-label">Maksud Tugas Kedinasan <span class="required">*</span></label>
-          <textarea id="spt-maksud" class="form-control" rows="2" placeholder="Contoh: Melaksanakan koordinasi teknis percepatan verifikasi usulan Kenaikan Pangkat ASN Periode April 2026..." required></textarea>
+          <textarea id="spt-maksud" class="form-control" rows="2" placeholder="Contoh: Melaksanakan koordinasi teknis percepatan verifikasi usulan Kenaikan Pangkat ASN Periode April ${year}..." required></textarea>
         </div>
 
         <div class="form-group">
@@ -295,7 +276,7 @@ const SuratTugasModule = {
         <div class="form-row">
           <div class="form-group">
             <label class="form-label">Tanggal Berangkat</label>
-            <input type="date" id="spt-tgl-berangkat" class="form-control" value="${App.getTodayDate()}" required onchange="SuratTugasModule.calcLama()">
+            <input type="date" id="spt-tgl-berangkat" class="form-control" value="${App.getTodayDate()}" required onchange="SuratTugasModule.calcLama(); SuratTugasModule.onCreateDateChange();">
           </div>
           <div class="form-group">
             <label class="form-label">Tanggal Kembali</label>
@@ -309,7 +290,7 @@ const SuratTugasModule = {
 
         <div class="form-group">
           <label class="form-label">Dasar Penugasan</label>
-          <textarea id="spt-dasar" class="form-control" rows="2">1. Dokumen Pelaksanaan Anggaran (DPA-SKPD) BKPSDM Kabupaten Luwu Timur TA 2026&#10;2. Disposisi Kepala BKPSDM Kabupaten Luwu Timur</textarea>
+          <textarea id="spt-dasar" class="form-control" rows="2">1. Dokumen Pelaksanaan Anggaran (DPA-SKPD) BKPSDM Kabupaten Luwu Timur TA ${year}&#10;2. Disposisi Kepala BKPSDM Kabupaten Luwu Timur</textarea>
         </div>
 
         <div style="border-top:1px solid #e2e8f0; padding-top:14px; margin-top:14px;">
@@ -392,6 +373,23 @@ const SuratTugasModule = {
         <span>Unit: <span class="badge" style="background:#e0f2fe; color:#0369a1; font-size:10.5px;">${peg.unit}</span></span>
       `;
     }
+  },
+
+  onCreateDateChange() {
+    const tglVal = document.getElementById('spt-tgl-berangkat')?.value;
+    const targetYear = Store.extractValidYear(tglVal) || Store.getCurrentYear();
+    const monthRomawi = Store.getMonthRomawi(tglVal);
+    const allSPT = Store.state.surat_tugas || [];
+    const nextUrut = this.getNextUrutNumber(allSPT, targetYear);
+    const noInput = document.getElementById('spt-nomor');
+    if (noInput) {
+      noInput.value = `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${monthRomawi}/${targetYear}`;
+    }
+    const lastItem = Store.getLatestRecord(allSPT, 'SPT', targetYear);
+    const lastNoEl = document.getElementById('spt-modal-last-no');
+    const nextUrutEl = document.getElementById('spt-modal-next-urut');
+    if (lastNoEl) lastNoEl.innerText = lastItem ? lastItem.no_surat_tugas : `Belum ada data tahun ${targetYear} (Mulai 001)`;
+    if (nextUrutEl) nextUrutEl.innerText = `Urutan Ke-${nextUrut} (Murni +1)`;
   },
 
   calcLama() {

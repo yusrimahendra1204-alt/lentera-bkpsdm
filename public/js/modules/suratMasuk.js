@@ -1,12 +1,15 @@
 // Surat Masuk Module - Sistem Informasi Persuratan BKPSDM Luwu Timur
 const SuratMasukModule = {
   currentStatusFilter: 'all',
+  selectedYear: String(new Date().getFullYear()),
 
   render() {
     const container = document.getElementById('view-surat-masuk');
     if (!container) return;
 
-    let list = Store.state.surat_masuk || [];
+    const allList = Store.state.surat_masuk || [];
+    const yearList = Store.filterByYear(allList, this.selectedYear, 'SM');
+    let list = yearList;
     if (this.currentStatusFilter !== 'all') {
       list = list.filter(s => s.status_disposisi === this.currentStatusFilter);
     }
@@ -18,10 +21,13 @@ const SuratMasukModule = {
             <h2>Buku Agenda & Pengelolaan Surat Masuk</h2>
             <p>Pencatatan ganda: Nomor/Kode Surat Asal Pengirim vs Kode Klasifikasi Internal BKPSDM (Perbup 69/2023)</p>
           </div>
-          <div style="display:flex; gap:10px;">
-            <div style="position:relative; width: 240px;">
+          <div style="display:flex; gap:10px; align-items:center;">
+            <div style="position:relative; width: 220px;">
               <input type="text" id="search-sm" class="form-control" placeholder="Cari surat masuk..." oninput="SuratMasukModule.filterTable()">
             </div>
+            <select id="sm-year-filter" class="form-control" style="width:190px;" onchange="SuratMasukModule.setYear(this.value)">
+              ${Store.renderYearOptions(allList, 'SM', this.selectedYear)}
+            </select>
             <button class="btn btn-primary" onclick="SuratMasukModule.openCreateModal()">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
               Tambah Surat Masuk
@@ -34,16 +40,16 @@ const SuratMasukModule = {
           <div style="display:flex; gap:8px; align-items:center;">
             <span style="font-size:12px; font-weight:700; color:#475569; text-transform:uppercase;">Status Disposisi:</span>
             <button class="btn btn-sm ${this.currentStatusFilter === 'all' ? 'btn-primary' : 'btn-outline'}" onclick="SuratMasukModule.setStatusFilter('all')">
-              Semua (${Store.state.surat_masuk.length})
+              Semua (${yearList.length})
             </button>
             <button class="btn btn-sm ${this.currentStatusFilter === 'Menunggu Disposisi' ? 'btn-primary' : 'btn-outline'}" onclick="SuratMasukModule.setStatusFilter('Menunggu Disposisi')">
-              ⏳ Menunggu Disposisi (${Store.state.surat_masuk.filter(s => s.status_disposisi === 'Menunggu Disposisi').length})
+              ⏳ Menunggu Disposisi (${yearList.filter(s => s.status_disposisi === 'Menunggu Disposisi').length})
             </button>
             <button class="btn btn-sm ${this.currentStatusFilter === 'Didisposisi' ? 'btn-primary' : 'btn-outline'}" onclick="SuratMasukModule.setStatusFilter('Didisposisi')">
-              ✍️ Didisposisi (${Store.state.surat_masuk.filter(s => s.status_disposisi === 'Didisposisi').length})
+              ✍️ Didisposisi (${yearList.filter(s => s.status_disposisi === 'Didisposisi').length})
             </button>
             <button class="btn btn-sm ${this.currentStatusFilter === 'Selesai' ? 'btn-primary' : 'btn-outline'}" onclick="SuratMasukModule.setStatusFilter('Selesai')">
-              ✓ Selesai (${Store.state.surat_masuk.filter(s => s.status_disposisi === 'Selesai').length})
+              ✓ Selesai (${yearList.filter(s => s.status_disposisi === 'Selesai').length})
             </button>
           </div>
           <div style="display:flex; align-items:center; gap:8px; font-size:12px;">
@@ -77,7 +83,7 @@ const SuratMasukModule = {
         </div>
         <div class="card-footer">
           <span style="font-size:12.5px; color:var(--text-muted);">
-            Menampilkan <strong>${list.length}</strong> dari total <strong>${Store.state.surat_masuk.length}</strong> data surat masuk
+            Menampilkan <strong>${list.length}</strong> dari <strong>${yearList.length}</strong> surat masuk ${this.selectedYear === 'all' ? '(Semua Tahun)' : 'tahun ' + this.selectedYear} &bull; Total arsip tersimpan: <strong>${allList.length}</strong>
           </span>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-outline btn-sm" onclick="App.navigate('laporan')">
@@ -91,6 +97,11 @@ const SuratMasukModule = {
 
   setStatusFilter(status) {
     this.currentStatusFilter = status;
+    this.render();
+  },
+
+  setYear(year) {
+    this.selectedYear = year;
     this.render();
   },
 
@@ -161,7 +172,8 @@ const SuratMasukModule = {
     const tglStart = document.getElementById('filter-sm-start')?.value;
     const tglEnd = document.getElementById('filter-sm-end')?.value;
 
-    let list = Store.state.surat_masuk.filter(s => {
+    const yearList = Store.filterByYear(Store.state.surat_masuk || [], this.selectedYear, 'SM');
+    let list = yearList.filter(s => {
       const matchText = s.no_agenda.toLowerCase().includes(q) ||
         s.no_surat_pengirim.toLowerCase().includes(q) ||
         s.instansi_pengirim.toLowerCase().includes(q) ||

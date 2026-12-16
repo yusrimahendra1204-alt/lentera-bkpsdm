@@ -12,6 +12,11 @@ const url = require('url');
 const crypto = require('crypto');
 const db = require('./config/database');
 const { generateSqlFile } = require('./scripts/generate_sql');
+const {
+  getLocalYear,
+  getRecordYear,
+  resolveOfficialNumber
+} = require('./utils/numbering');
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -274,8 +279,8 @@ function searchKlasifikasi(query, kategori = '', limit = 25) {
 }
 
 // Nomor agenda otomatis berbasis tahun
-async function generateNoAgenda(prefix) {
-  const year = new Date().getFullYear();
+async function generateNoAgenda(prefix, targetYear = getLocalYear()) {
+  const year = Number(targetYear) || getLocalYear();
   if (prefix === 'SM') {
     const [rows] = await db.getPool().execute('SELECT no_agenda FROM surat_masuk WHERE no_agenda LIKE ?', [`SM-${year}-%`]);
     const n = rows.reduce((max, row) => Math.max(max, parseInt(String(row.no_agenda).split('-').pop(), 10) || 0), 0) + 1;
@@ -560,9 +565,10 @@ const server = http.createServer(async (req, res) => {
       // ---- SURAT MASUK: Create ----
       if (pathname === '/api/surat-masuk' && method === 'POST') {
         const body = await parseBody(req);
-        const noAgenda = await generateNoAgenda('SM');
         const tglSurat = normalizeDateStr(body.tgl_surat) || getLocalToday();
         const tglDiterima = normalizeDateStr(body.tgl_diterima) || getLocalToday();
+        const agendaYear = getRecordYear({ tgl_diterima: tglDiterima, tgl_surat: tglSurat }, 'SM') || getLocalYear();
+        const noAgenda = await generateNoAgenda('SM', agendaYear);
         const sifatSurat = body.sifat_surat || 'Biasa';
         let result;
         try {
@@ -815,29 +821,20 @@ const server = http.createServer(async (req, res) => {
       // ---- SURAT KELUAR: Create ----
       if (pathname === '/api/surat-keluar' && method === 'POST') {
         const body = await parseBody(req);
-        const noAgenda = await generateNoAgenda('SK');
         const kode = body.kode_klasifikasi || '000';
-        const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-        const bulan = romawi[new Date().getMonth()];
-        const tahun = new Date().getFullYear();
-
-        let maxUrut = 0;
+        const tglSurat = normalizeDateStr(body.tgl_surat) || getLocalToday();
         const [allSK] = await db.getPool().execute(
-          'SELECT no_surat_keluar FROM surat_keluar WHERE no_surat_keluar LIKE ?',
-          [`%/${tahun}`]
+          'SELECT no_agenda, no_surat_keluar, tgl_surat FROM surat_keluar'
         );
-        for (const row of allSK) {
-          const m = (row.no_surat_keluar || '').match(/\/0*(\d+)\//);
-          if (m) {
-            const v = parseInt(m[1], 10);
-            if (v < 2000 && v > maxUrut) {
-              maxUrut = v;
-            }
-          }
-        }
-        const nextN = maxUrut > 0 ? maxUrut + 1 : 1;
-        const noUrut = String(nextN).padStart(3, '0');
-        const noSurat = body.no_surat_keluar || `${kode}/${noUrut}/BKPSDM/${bulan}/${tahun}`;
+        const resolved = resolveOfficialNumber({
+          submittedNo: body.no_surat_keluar,
+          defaultPrefix: kode,
+          dateStr: tglSurat,
+          items: allSK,
+          type: 'SK'
+        });
+        const noAgenda = await generateNoAgenda('SK', resolved.year);
+        const noSurat = resolved.noSurat;
         const kodeUsulan = body.kode_usulan_bidang || kode;
         const statusKomparasi = body.status_komparasi_kode || (kodeUsulan !== kode ? 'Dikoreksi Sistem' : 'Sesuai Standar');
 
@@ -858,7 +855,7 @@ const server = http.createServer(async (req, res) => {
               noSurat,
               body.tujuan_surat || '',
               body.perihal || '',
-              normalizeDateStr(body.tgl_surat) || getLocalToday(),
+              tglSurat,
               body.sifat_surat || 'Biasa',
               body.penandatangan || 'Kepala BKPSDM Kabupaten Luwu Timur',
               body.metode_dokumen || 'Fisik Manual (Tanda Tangan Basah)',
@@ -883,7 +880,7 @@ const server = http.createServer(async (req, res) => {
               noSurat,
               body.tujuan_surat || '',
               body.perihal || '',
-              normalizeDateStr(body.tgl_surat) || getLocalToday(),
+              tglSurat,
               body.sifat_surat || 'Biasa',
               body.penandatangan || 'Kepala BKPSDM Kabupaten Luwu Timur',
               body.metode_dokumen || 'Fisik Manual (Tanda Tangan Basah)',
@@ -971,21 +968,17 @@ const server = http.createServer(async (req, res) => {
       // ---- SURAT TUGAS: Create ----
       if (pathname === '/api/surat-tugas' && method === 'POST') {
         const body = await parseBody(req);
-        const tahun = new Date().getFullYear();
-        const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-        const bulanRomawi = romawi[new Date().getMonth()];
-        const allSpt = await db.query('SELECT no_surat_tugas FROM surat_tugas WHERE no_surat_tugas LIKE ?', [`%/${tahun}`]);
-        let maxUrut = 0;
-        for (const r of allSpt) {
-          const m = (r.no_surat_tugas || '').match(/\/0*(\d+)\//);
-          if (m) {
-            const num = parseInt(m[1], 10);
-            if (num < 2000 && num > maxUrut) maxUrut = num;
-          }
-        }
-        const nextUrut = maxUrut > 0 ? maxUrut + 1 : 1;
-        const noSpt = body.no_surat_tugas ||
-          `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${bulanRomawi}/${tahun}`;
+        const tglBerangkat = normalizeDateStr(body.tgl_berangkat) || getLocalToday();
+        const tglKembali = normalizeDateStr(body.tgl_kembali) || getLocalToday();
+        const allSpt = await db.query('SELECT no_surat_tugas, tgl_berangkat, tgl_kembali FROM surat_tugas');
+        const resolved = resolveOfficialNumber({
+          submittedNo: body.no_surat_tugas,
+          defaultPrefix: '800.1.11.1',
+          dateStr: tglBerangkat,
+          items: allSpt,
+          type: 'SPT'
+        });
+        const noSpt = resolved.noSurat;
         const [result] = await db.getPool().execute(`
           INSERT INTO surat_tugas
             (no_surat_tugas,bidang_pengusul,kode_klasifikasi,nama_klasifikasi,
@@ -999,10 +992,10 @@ const server = http.createServer(async (req, res) => {
             body.dasar || '',
             body.maksud_tugas || '',
             body.tempat_tujuan || '',
-            normalizeDateStr(body.tgl_berangkat) || getLocalToday(),
-            normalizeDateStr(body.tgl_kembali) || getLocalToday(),
+            tglBerangkat,
+            tglKembali,
             parseInt(body.lama_hari || '1', 10),
-            body.pembebanan_anggaran || `DPA-SKPD BKPSDM Kabupaten Luwu Timur TA ${tahun}`,
+            body.pembebanan_anggaran || `DPA-SKPD BKPSDM Kabupaten Luwu Timur TA ${resolved.year}`,
             body.pejabat_penandatangan || 'PARHA ARIEF, S.AP',
             body.jabatan_penandatangan || 'Kepala BKPSDM Kabupaten Luwu Timur']
         );

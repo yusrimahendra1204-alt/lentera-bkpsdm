@@ -161,21 +161,9 @@ const SuratKeluarModule = {
     }
   ],
 
-  // Hitung nomor urut surat keluar berikutnya berdasarkan nomor surat riil terakhir
-  getNextUrutNumber(list = null) {
-    const year = String(new Date().getFullYear());
-    const items = (list || Store.state.surat_keluar || []).filter(item => String(item.no_surat_keluar || '').endsWith(`/${year}`));
-    for (const item of items) {
-      const m = (item.no_surat_keluar || '').match(/\/0*(\d+)\//);
-      if (m) {
-        const num = parseInt(m[1], 10);
-        // Abaikan anomali / typo tahun lampau jika ada
-        if (num < 2000) {
-          return num + 1;
-        }
-      }
-    }
-    return 1;
+  // Hitung nomor urut surat keluar berikutnya berdasarkan nomor surat riil terakhir pada tahun target
+  getNextUrutNumber(list = null, targetYear = Store.getCurrentYear()) {
+    return Store.getNextUrutNumber(list || Store.state.surat_keluar || [], 'SK', targetYear);
   },
 
   render() {
@@ -184,16 +172,15 @@ const SuratKeluarModule = {
 
     const isAuth = Store.state.isLoggedIn;
     const allList = Store.state.surat_keluar || [];
-    const yearList = this.selectedYear === 'all' ? allList : allList.filter(item => String(item.no_surat_keluar || '').endsWith(`/${this.selectedYear}`));
+    const yearList = Store.filterByYear(allList, this.selectedYear, 'SK');
     const filteredList = this.getFilteredList(yearList);
 
-    // Hitung nomor terakhir & estimasi nomor berikutnya secara real-time
-    const lastItem = yearList[0];
-    const nextUrut = this.getNextUrutNumber(this.selectedYear === 'all' ? allList : yearList);
-    const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-    const monthRomawi = romawi[new Date().getMonth()];
-    const year = new Date().getFullYear();
-    const nextFormatPreview = `[Kode Klasifikasi]/${String(nextUrut).padStart(3, '0')}/BKPSDM/${monthRomawi}/${year}`;
+    // Hitung nomor terakhir & estimasi nomor berikutnya secara real-time mengikuti tahun terpilih / tahun berjalan
+    const previewYear = this.selectedYear === 'all' ? Store.getCurrentYear() : this.selectedYear;
+    const lastItem = Store.getLatestRecord(allList, 'SK', this.selectedYear);
+    const nextUrut = this.getNextUrutNumber(allList, previewYear);
+    const monthRomawi = Store.getMonthRomawi();
+    const nextFormatPreview = `[Kode Klasifikasi]/${String(nextUrut).padStart(3, '0')}/BKPSDM/${monthRomawi}/${previewYear}`;
 
     container.innerHTML = `
       <div class="card">
@@ -217,8 +204,8 @@ const SuratKeluarModule = {
             <div style="position:relative; width: 250px;">
               <input type="text" id="search-sk" class="form-control" placeholder="Cari nomor/perihal/kode..." oninput="SuratKeluarModule.filterTable()">
             </div>
-            <select class="form-control" style="width:130px;" onchange="SuratKeluarModule.setYear(this.value)">
-              ${this.getAvailableYears(allList).map(year => `<option value="${year}" ${String(this.selectedYear) === String(year) ? 'selected' : ''}>${year === 'all' ? 'Semua Tahun' : year}</option>`).join('')}
+            <select id="sk-year-filter" class="form-control" style="width:190px;" onchange="SuratKeluarModule.setYear(this.value)">
+              ${Store.renderYearOptions(allList, 'SK', this.selectedYear)}
             </select>
             ${isAuth ? `
               <button class="btn btn-primary" onclick="SuratKeluarModule.openCreateModal()">
@@ -279,7 +266,7 @@ const SuratKeluarModule = {
         <div style="background:#f1f5f9; padding:10px 24px; border-bottom:1px solid var(--border-color); display:flex; gap:8px; align-items:center; overflow-x:auto;">
           <span style="font-size:12px; font-weight:700; color:#475569; text-transform:uppercase; margin-right:4px; white-space:nowrap;">Klaster Perbup:</span>
           <button class="btn btn-sm ${this.currentFilter === 'all' ? 'btn-primary' : 'btn-outline'}" onclick="SuratKeluarModule.setFilter('all')">
-            Semua (${allList.length})
+            Semua (${yearList.length})
           </button>
           <button class="btn btn-sm ${this.currentFilter === 'pangkat_mutasi' ? 'btn-primary' : 'btn-outline'}" onclick="SuratKeluarModule.setFilter('pangkat_mutasi')">
             800.1 Pangkat & Mutasi
@@ -320,7 +307,7 @@ const SuratKeluarModule = {
         </div>
         <div class="card-footer">
           <span style="font-size:12.5px; color:var(--text-muted);">
-            Menampilkan <strong>${filteredList.length}</strong> dari total <strong>${allList.length}</strong> nomor surat keluar aktif
+            Menampilkan <strong>${filteredList.length}</strong> dari <strong>${yearList.length}</strong> surat keluar ${this.selectedYear === 'all' ? '(Semua Tahun)' : 'tahun ' + this.selectedYear} &bull; Total arsip tersimpan: <strong>${allList.length}</strong>
           </span>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-outline btn-sm" onclick="App.navigate('laporan')">
@@ -343,12 +330,7 @@ const SuratKeluarModule = {
   },
 
   getAvailableYears(list) {
-    const years = new Set([String(new Date().getFullYear())]);
-    (list || []).forEach(item => {
-      const match = String(item.no_surat_keluar || '').match(/\/(\d{4})$/);
-      if (match) years.add(match[1]);
-    });
-    return ['all', ...Array.from(years).sort((a, b) => Number(b) - Number(a))];
+    return Store.getAvailableYears(list, 'SK');
   },
 
   isRahasiaEntry(kode, perihal = '', sifat = '') {
@@ -501,7 +483,7 @@ const SuratKeluarModule = {
   filterTable() {
     const q = (document.getElementById('search-sk')?.value || '').toLowerCase();
     const allList = Store.state.surat_keluar || [];
-    const yearList = this.selectedYear === 'all' ? allList : allList.filter(item => String(item.no_surat_keluar || '').endsWith(`/${this.selectedYear}`));
+    const yearList = Store.filterByYear(allList, this.selectedYear, 'SK');
     let list = this.getFilteredList(yearList);
     if (q) {
       list = list.filter(s => 
@@ -522,12 +504,11 @@ const SuratKeluarModule = {
     const body = document.getElementById('modal-body');
     const footer = document.getElementById('modal-footer');
 
-    const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-    const monthRomawi = romawi[new Date().getMonth()];
-    const year = new Date().getFullYear();
+    const year = Store.getCurrentYear();
+    const monthRomawi = Store.getMonthRomawi();
     const allSK = Store.state.surat_keluar || [];
-    const lastItem = allSK[0];
-    const nextUrutNum = this.getNextUrutNumber(allSK);
+    const lastItem = Store.getLatestRecord(allSK, 'SK', year);
+    const nextUrutNum = this.getNextUrutNumber(allSK, year);
     const defaultUrut = String(nextUrutNum).padStart(3, '0');
     const defaultNoSurat = `[KODE_PERBUP]/${defaultUrut}/BKPSDM/${monthRomawi}/${year}`;
 
@@ -537,14 +518,14 @@ const SuratKeluarModule = {
         <!-- Informasi Nomor Terakhir & Tanggal Keluar -->
         <div style="background:#f0fdf4; border:1px solid #86efac; border-radius:8px; padding:10px 14px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
           <div>
-            <div style="font-size:10.5px; text-transform:uppercase; color:#166534; font-weight:700;">Nomor Surat Terakhir di Buku Agenda:</div>
-            <div style="font-family:monospace; font-weight:800; font-size:13.5px; color:#15803d; margin-top:2px;">
-              ${lastItem ? lastItem.no_surat_keluar : '-'}
+            <div style="font-size:10.5px; text-transform:uppercase; color:#166534; font-weight:700;">Nomor Surat Terakhir Tahun ${year}:</div>
+            <div id="sk-modal-last-no" style="font-family:monospace; font-weight:800; font-size:13.5px; color:#15803d; margin-top:2px;">
+              ${lastItem ? lastItem.no_surat_keluar : `Belum ada data tahun ${year} (Mulai 001)`}
             </div>
           </div>
           <div style="text-align:right;">
             <div style="font-size:10.5px; text-transform:uppercase; color:#64748b; font-weight:700;">Tanggal Terakhir Keluar:</div>
-            <div style="font-size:12.5px; font-weight:700; color:#0f172a; margin-top:2px;">
+            <div id="sk-modal-last-date" style="font-size:12.5px; font-weight:700; color:#0f172a; margin-top:2px;">
               📅 ${lastItem && lastItem.tgl_surat ? App.formatIndoDate(lastItem.tgl_surat) : '-'}
             </div>
           </div>
@@ -659,7 +640,7 @@ const SuratKeluarModule = {
           </div>
           <div class="form-group">
             <label class="form-label">Tanggal Surat Keluar <span class="required">*</span></label>
-            <input type="date" id="sk-tgl-surat" class="form-control" value="${App.getTodayDate()}" required>
+            <input type="date" id="sk-tgl-surat" class="form-control" value="${App.getTodayDate()}" onchange="SuratKeluarModule.onCreateDateChange()" required>
             <span class="form-hint">Tanggal yang tercantum pada naskah surat fisik</span>
           </div>
         </div>
@@ -843,6 +824,24 @@ const SuratKeluarModule = {
         noSuratInput.value = parts.join('/');
       }
     }
+  },
+
+  onCreateDateChange() {
+    const tglVal = document.getElementById('sk-tgl-surat')?.value;
+    const targetYear = Store.extractValidYear(tglVal) || Store.getCurrentYear();
+    const monthRomawi = Store.getMonthRomawi(tglVal);
+    const allSK = Store.state.surat_keluar || [];
+    const nextUrut = this.getNextUrutNumber(allSK, targetYear);
+    const kode = document.getElementById('sk-kode')?.value.trim() || '[KODE_PERBUP]';
+    const noSuratInput = document.getElementById('sk-no-surat');
+    if (noSuratInput) {
+      noSuratInput.value = `${kode}/${String(nextUrut).padStart(3, '0')}/BKPSDM/${monthRomawi}/${targetYear}`;
+    }
+    const lastItem = Store.getLatestRecord(allSK, 'SK', targetYear);
+    const lastNoEl = document.getElementById('sk-modal-last-no');
+    const lastDateEl = document.getElementById('sk-modal-last-date');
+    if (lastNoEl) lastNoEl.innerText = lastItem ? lastItem.no_surat_keluar : `Belum ada data tahun ${targetYear} (Mulai 001)`;
+    if (lastDateEl) lastDateEl.innerText = `📅 ${lastItem && lastItem.tgl_surat ? App.formatIndoDate(lastItem.tgl_surat) : '-'}`;
   },
 
   updateHierarchyBox(code, name = '', customHierarki = '') {

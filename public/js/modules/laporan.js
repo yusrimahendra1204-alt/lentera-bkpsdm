@@ -1,6 +1,32 @@
 // Buku Agenda & Laporan Persuratan Module
 const LaporanModule = {
   currentTab: 'surat-masuk',
+  selectedYear: String(new Date().getFullYear()),
+
+  getAvailableYearsForCurrentTab() {
+    if (this.currentTab === 'surat-keluar') return Store.renderYearOptions(Store.state.surat_keluar || [], 'SK', this.selectedYear);
+    if (this.currentTab === 'surat-tugas') return Store.renderYearOptions(Store.state.surat_tugas || [], 'SPT', this.selectedYear);
+    return Store.renderYearOptions(Store.state.surat_masuk || [], 'SM', this.selectedYear);
+  },
+
+  getFilteredList(tab = this.currentTab) {
+    if (tab === 'surat-masuk') return Store.filterByYear(Store.state.surat_masuk || [], this.selectedYear, 'SM');
+    if (tab === 'surat-keluar') return Store.filterByYear(Store.state.surat_keluar || [], this.selectedYear, 'SK');
+    if (tab === 'surat-tugas') return Store.filterByYear(Store.state.surat_tugas || [], this.selectedYear, 'SPT');
+    const dispList = Store.state.disposisi || [];
+    if (this.selectedYear === 'all') return dispList;
+    const smList = Store.state.surat_masuk || [];
+    return dispList.filter(d => {
+      const sm = smList.find(s => s.id === d.id_surat_masuk);
+      const y = sm ? Store.getRecordYear(sm, 'SM') : Store.extractValidYear(d.created_at);
+      return y === String(this.selectedYear);
+    });
+  },
+
+  setYear(year) {
+    this.selectedYear = year;
+    this.render();
+  },
 
   render() {
     const container = document.getElementById('view-laporan');
@@ -26,19 +52,27 @@ const LaporanModule = {
         </div>
 
         <!-- Navigation Tabs -->
-        <div style="padding:14px 24px; border-bottom:1px solid var(--border-color); background:#fafbfc; display:flex; gap:10px;">
-          <button class="btn btn-sm ${this.currentTab === 'surat-masuk' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('surat-masuk')">
-            Buku Agenda Surat Masuk
-          </button>
-          <button class="btn btn-sm ${this.currentTab === 'surat-keluar' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('surat-keluar')">
-            Buku Agenda Surat Keluar
-          </button>
-          <button class="btn btn-sm ${this.currentTab === 'surat-tugas' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('surat-tugas')">
-            Rekap Surat Tugas
-          </button>
-          <button class="btn btn-sm ${this.currentTab === 'disposisi' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('disposisi')">
-            Rekap Disposisi Kepala BKPSDM
-          </button>
+        <div style="padding:14px 24px; border-bottom:1px solid var(--border-color); background:#fafbfc; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button class="btn btn-sm ${this.currentTab === 'surat-masuk' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('surat-masuk')">
+              Buku Agenda Surat Masuk
+            </button>
+            <button class="btn btn-sm ${this.currentTab === 'surat-keluar' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('surat-keluar')">
+              Buku Agenda Surat Keluar
+            </button>
+            <button class="btn btn-sm ${this.currentTab === 'surat-tugas' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('surat-tugas')">
+              Rekap Surat Tugas
+            </button>
+            <button class="btn btn-sm ${this.currentTab === 'disposisi' ? 'btn-primary' : 'btn-outline'}" onclick="LaporanModule.switchTab('disposisi')">
+              Rekap Disposisi Kepala BKPSDM
+            </button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <label for="laporan-year-filter" style="font-size:12px; font-weight:700; color:#475569;">Tahun Agenda:</label>
+            <select id="laporan-year-filter" class="form-control form-control-sm" style="width:185px;" onchange="LaporanModule.setYear(this.value)">
+              ${this.getAvailableYearsForCurrentTab()}
+            </select>
+          </div>
         </div>
 
         <div class="card-body printable-area" style="padding:24px;">
@@ -50,7 +84,7 @@ const LaporanModule = {
             <div style="font-size:15px; font-weight:800; text-decoration:underline; margin-top:10px; letter-spacing:0.5px;">
               ${this.getReportTitle()}
             </div>
-            <div style="font-size:12px; margin-top:2px;">LENTERA BKPSDM • Tahun Anggaran 2026 • Peraturan Bupati Luwu Timur No. 69 Tahun 2023</div>
+            <div style="font-size:12px; margin-top:2px;">LENTERA BKPSDM • ${this.selectedYear === 'all' ? 'Semua Tahun Arsip' : 'Tahun Anggaran ' + this.selectedYear} • Peraturan Bupati Luwu Timur No. 69 Tahun 2023</div>
           </div>
 
           <div class="table-responsive">
@@ -89,7 +123,7 @@ const LaporanModule = {
 
   renderTabContent() {
     if (this.currentTab === 'surat-masuk') {
-      const list = Store.state.surat_masuk || [];
+      const list = this.getFilteredList('surat-masuk');
       return `
         <table class="data-table" style="border:1px solid #cbd5e1;">
           <thead>
@@ -122,7 +156,7 @@ const LaporanModule = {
     }
 
     if (this.currentTab === 'surat-keluar') {
-      const list = Store.state.surat_keluar || [];
+      const list = this.getFilteredList('surat-keluar');
       return `
         <table class="data-table" style="border:1px solid #cbd5e1;">
           <thead>
@@ -152,7 +186,7 @@ const LaporanModule = {
     }
 
     if (this.currentTab === 'surat-tugas') {
-      const list = Store.state.surat_tugas || [];
+      const list = this.getFilteredList('surat-tugas');
       return `
         <table class="data-table" style="border:1px solid #cbd5e1;">
           <thead>
@@ -183,7 +217,7 @@ const LaporanModule = {
     }
 
     if (this.currentTab === 'disposisi') {
-      const list = Store.state.disposisi || [];
+      const list = this.getFilteredList('disposisi');
       return `
         <table class="data-table" style="border:1px solid #cbd5e1;">
           <thead>
@@ -223,27 +257,28 @@ const LaporanModule = {
 
   exportCSV() {
     let csvContent = 'data:text/csv;charset=utf-8,';
-    let filename = `rekap_${this.currentTab}.csv`;
+    const yearSuffix = this.selectedYear === 'all' ? 'semua_tahun' : this.selectedYear;
+    let filename = `rekap_${this.currentTab}_${yearSuffix}.csv`;
 
     if (this.currentTab === 'surat-masuk') {
       csvContent += 'No Agenda,No Pengirim,Instansi Pengirim,Perihal,Kode Internal,Tgl Diterima,Sifat\n';
-      Store.state.surat_masuk.forEach(s => {
+      this.getFilteredList('surat-masuk').forEach(s => {
         csvContent += `"${s.no_agenda}","${s.no_surat_pengirim}","${s.instansi_pengirim}","${s.perihal}","${s.kode_internal}","${s.tgl_diterima}","${s.sifat_surat}"\n`;
       });
     } else if (this.currentTab === 'surat-keluar') {
       csvContent += 'No Agenda,No Surat Keluar,Kode Perbup,Perihal,Tgl Surat,Penandatangan\n';
-      Store.state.surat_keluar.forEach(s => {
+      this.getFilteredList('surat-keluar').forEach(s => {
         csvContent += `"${s.no_agenda}","${s.no_surat_keluar}","${s.kode_klasifikasi}","${s.perihal}","${s.tgl_surat}","${s.penandatangan}"\n`;
       });
     } else if (this.currentTab === 'surat-tugas') {
       csvContent += 'No Surat Tugas,Maksud Tugas,Tujuan,Tgl Berangkat,Tgl Kembali,Lama Hari,Personil\n';
-      Store.state.surat_tugas.forEach(s => {
+      this.getFilteredList('surat-tugas').forEach(s => {
         const personilStr = (s.personil || []).map(p => p.nama).join('; ');
         csvContent += `"${s.no_surat_tugas}","${s.maksud_tugas}","${s.tempat_tujuan}","${s.tgl_berangkat}","${s.tgl_kembali}","${s.lama_hari}","${personilStr}"\n`;
       });
     } else {
       csvContent += 'ID Surat,Penerima Disposisi,Instruksi,Catatan,Batas Waktu,Status\n';
-      Store.state.disposisi.forEach(d => {
+      this.getFilteredList('disposisi').forEach(d => {
         csvContent += `"${d.id_surat_masuk}","${d.tujuan_nama}","${(d.instruksi || []).join('; ')}","${d.catatan}","${d.batas_waktu}","${d.status_tindak_lanjut}"\n`;
       });
     }

@@ -8,9 +8,15 @@ const DashboardModule = {
     const sk = Store.state.surat_keluar || [];
     const disp = Store.state.disposisi || [];
     const spt = Store.state.surat_tugas || [];
+    const currentYear = Store.getCurrentYear();
 
-    const latestSk = sk[0];
-    const latestSkNum = latestSk ? latestSk.no_surat_keluar : '-';
+    const smYear = Store.filterByYear(sm, currentYear, 'SM');
+    const skYear = Store.filterByYear(sk, currentYear, 'SK');
+    const sptYear = Store.filterByYear(spt, currentYear, 'SPT');
+    const recentSm = [...smYear].sort((a, b) => Number(b.id || 0) - Number(a.id || 0));
+
+    const latestSk = Store.getLatestRecord(sk, 'SK', currentYear);
+    const latestSkNum = latestSk ? latestSk.no_surat_keluar : `Belum ada di ${currentYear}`;
     const latestSkDate = latestSk && latestSk.tgl_surat ? App.formatIndoDate(latestSk.tgl_surat) : '-';
 
     const pendingDisp = sm.filter(s => s.status_disposisi === 'Menunggu Disposisi');
@@ -46,12 +52,13 @@ const DashboardModule = {
       <div class="stats-grid">
         <div class="stat-card blue" onclick="App.navigate('surat-masuk')">
           <div class="stat-info">
-            <div class="stat-label">Surat Masuk</div>
-            <div class="stat-value">${sm.length}</div>
+            <div class="stat-label">Surat Masuk (${currentYear})</div>
+            <div class="stat-value">${smYear.length}</div>
             <div class="stat-desc">
               <span style="color: ${pendingDisp.length ? '#d97706' : '#059669'}; font-weight:700;">
                 ${pendingDisp.length} Menunggu Disposisi
               </span>
+              ${sm.length !== smYear.length ? `<div style="font-size:11px; color:#64748b; margin-top:2px;">Total arsip: ${sm.length}</div>` : ''}
             </div>
           </div>
           <div class="stat-icon-wrapper">
@@ -80,8 +87,8 @@ const DashboardModule = {
 
         <div class="stat-card emerald" onclick="App.navigate('surat-keluar')">
           <div class="stat-info">
-            <div class="stat-label">Surat Keluar</div>
-            <div class="stat-value">${sk.length} <span style="font-size:13px; font-weight:600; color:#475569;">berkas</span></div>
+            <div class="stat-label">Surat Keluar (${currentYear})</div>
+            <div class="stat-value">${skYear.length} <span style="font-size:13px; font-weight:600; color:#475569;">berkas</span></div>
             <div class="stat-desc" style="display:flex; flex-direction:column; gap:2px; margin-top:4px;">
               <span style="color:#059669; font-weight:700; font-size:12px;">
                 No. Terakhir: ${latestSkNum}
@@ -90,6 +97,7 @@ const DashboardModule = {
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
                 Tgl Keluar: ${latestSkDate}
               </span>
+              ${sk.length !== skYear.length ? `<span style="font-size:11px; color:#64748b;">Total arsip: ${sk.length} berkas</span>` : ''}
             </div>
           </div>
           <div class="stat-icon-wrapper">
@@ -102,10 +110,11 @@ const DashboardModule = {
 
         <div class="stat-card purple" onclick="App.navigate('surat-tugas')">
           <div class="stat-info">
-            <div class="stat-label">Surat Tugas</div>
-            <div class="stat-value">${spt.length}</div>
+            <div class="stat-label">Surat Tugas (${currentYear})</div>
+            <div class="stat-value">${sptYear.length}</div>
             <div class="stat-desc">
               <span style="color:#7c3aed; font-weight:600;">Kode Arsip 800.1.11.1</span>
+              ${spt.length !== sptYear.length ? `<div style="font-size:11px; color:#64748b; margin-top:2px;">Total arsip: ${spt.length}</div>` : ''}
             </div>
           </div>
           <div class="stat-icon-wrapper">
@@ -144,18 +153,18 @@ const DashboardModule = {
                   </tr>
                 </thead>
                 <tbody>
-                  ${sm.length === 0 ? `
+                  ${recentSm.length === 0 ? `
                     <tr>
                       <td colspan="5" style="text-align:center; padding:36px 20px; color:#64748b;">
                         <div style="font-size:24px; margin-bottom:6px;">📭</div>
-                        <div style="font-weight:600; color:var(--text-main); font-size:14px; margin-bottom:4px;">Belum ada surat masuk yang tercatat</div>
-                        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:12px;">Sistem dalam kondisi bersih dan siap untuk mencatat agenda surat baru.</div>
+                        <div style="font-weight:600; color:var(--text-main); font-size:14px; margin-bottom:4px;">Belum ada surat masuk tahun ${currentYear}</div>
+                        <div style="font-size:12.5px; color:var(--text-muted); margin-bottom:12px;">Agenda tahun ${currentYear} masih bersih dan siap mencatat surat baru mulai SM-${currentYear}-001.</div>
                         <button class="btn btn-primary btn-sm" onclick="SuratMasukModule.openCreateModal()">
                           + Catat Surat Masuk Baru
                         </button>
                       </td>
                     </tr>
-                  ` : sm.slice(0, 5).map(s => `
+                  ` : recentSm.slice(0, 5).map(s => `
                     <tr>
                       <td>
                         <div style="font-weight:700; color:var(--primary);">${s.no_agenda}</div>

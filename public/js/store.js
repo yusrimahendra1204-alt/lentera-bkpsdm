@@ -48,6 +48,152 @@ const Store = {
     return row;
   },
 
+  ROMAWI: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'],
+
+  getCurrentYear() {
+    return String(new Date().getFullYear());
+  },
+
+  getMonthRomawi(dateStr = '') {
+    if (dateStr) {
+      const m = String(dateStr).trim().match(/^\d{4}-(\d{2})-\d{2}/);
+      if (m) {
+        const idx = parseInt(m[1], 10) - 1;
+        if (idx >= 0 && idx < 12) return this.ROMAWI[idx];
+      }
+    }
+    return this.ROMAWI[new Date().getMonth()];
+  },
+
+  extractValidYear(val) {
+    if (!val) return '';
+    const s = this.normalizeDateStr(val);
+    const m = s.match(/^(\d{4})(?:[-/]|$)/);
+    if (!m) return '';
+    const y = parseInt(m[1], 10);
+    return y >= 2020 && y <= 2100 ? String(y) : '';
+  },
+
+  getRecordYear(item, type) {
+    if (!item || typeof item !== 'object') return '';
+    if (type === 'SK') {
+      const noMatch = String(item.no_surat_keluar || '').trim().match(/\/(\d{4})$/);
+      if (noMatch) {
+        const y = parseInt(noMatch[1], 10);
+        if (y >= 2020 && y <= 2100) return String(y);
+      }
+      const agMatch = String(item.no_agenda || '').trim().match(/^SK-(\d{4})-/i);
+      if (agMatch) {
+        const y = parseInt(agMatch[1], 10);
+        if (y >= 2020 && y <= 2100) return String(y);
+      }
+      return this.extractValidYear(item.tgl_surat);
+    }
+    if (type === 'SPT') {
+      const noMatch = String(item.no_surat_tugas || '').trim().match(/\/(\d{4})$/);
+      if (noMatch) {
+        const y = parseInt(noMatch[1], 10);
+        if (y >= 2020 && y <= 2100) return String(y);
+      }
+      return this.extractValidYear(item.tgl_berangkat) || this.extractValidYear(item.tgl_kembali);
+    }
+    if (type === 'SM') {
+      const agMatch = String(item.no_agenda || '').trim().match(/^SM-(\d{4})-/i);
+      if (agMatch) {
+        const y = parseInt(agMatch[1], 10);
+        if (y >= 2020 && y <= 2100) return String(y);
+      }
+      return this.extractValidYear(item.tgl_diterima) || this.extractValidYear(item.tgl_surat);
+    }
+    return '';
+  },
+
+  getAvailableYears(list, type) {
+    const currentYear = this.getCurrentYear();
+    const years = new Set([currentYear]);
+    (list || []).forEach(item => {
+      const y = this.getRecordYear(item, type);
+      if (y) years.add(y);
+    });
+    const sorted = Array.from(years).sort((a, b) => Number(b) - Number(a));
+    return [...sorted, 'all'];
+  },
+
+  renderYearOptions(list, type, selectedYear) {
+    const currentYear = this.getCurrentYear();
+    return this.getAvailableYears(list, type).map(year => {
+      const label = year === 'all'
+        ? 'Semua Tahun'
+        : (year === currentYear ? `${year} (Tahun Berjalan)` : year);
+      return `<option value="${year}" ${String(selectedYear) === String(year) ? 'selected' : ''}>${label}</option>`;
+    }).join('');
+  },
+
+  filterByYear(list, year, type) {
+    if (!year || year === 'all') return list || [];
+    const target = String(year);
+    return (list || []).filter(item => this.getRecordYear(item, type) === target);
+  },
+
+  extractUrutFromNumber(noStr) {
+    const m = String(noStr || '').match(/\/0*(\d+)\//);
+    if (!m) return 0;
+    const num = parseInt(m[1], 10);
+    return num > 0 && num < 2000 ? num : 0;
+  },
+
+  getNextUrutNumber(list, type, targetYear = this.getCurrentYear()) {
+    const items = this.filterByYear(list, targetYear, type);
+    const field = type === 'SPT' ? 'no_surat_tugas' : 'no_surat_keluar';
+    let max = 0;
+    for (const item of items) {
+      const num = this.extractUrutFromNumber(item[field]);
+      if (num > max) max = num;
+    }
+    return max > 0 ? max + 1 : 1;
+  },
+
+  getLatestRecord(list, type, targetYear = this.getCurrentYear()) {
+    const items = targetYear === 'all' ? (list || []) : this.filterByYear(list, targetYear, type);
+    if (!items.length) return null;
+    const field = type === 'SPT' ? 'no_surat_tugas' : 'no_surat_keluar';
+    let best = items[0];
+    let bestYear = Number(this.getRecordYear(best, type) || 0);
+    let bestUrut = type === 'SM' ? 0 : this.extractUrutFromNumber(best[field]);
+    let bestId = Number(best.id || 0);
+
+    for (const item of items) {
+      const y = Number(this.getRecordYear(item, type) || 0);
+      const u = type === 'SM' ? 0 : this.extractUrutFromNumber(item[field]);
+      const id = Number(item.id || 0);
+      if (
+        y > bestYear ||
+        (y === bestYear && u > bestUrut) ||
+        (y === bestYear && u === bestUrut && id > bestId)
+      ) {
+        best = item;
+        bestYear = y;
+        bestUrut = u;
+        bestId = id;
+      }
+    }
+    return best;
+  },
+
+  getNextAgendaNumber(prefix, list, type, targetYear = this.getCurrentYear()) {
+    const yearStr = String(targetYear || this.getCurrentYear());
+    const prefixUpper = `${prefix}-${yearStr}-`.toUpperCase();
+    let maxSeq = 0;
+    for (const item of (list || [])) {
+      const agenda = String(item.no_agenda || '').trim();
+      if (agenda.toUpperCase().startsWith(prefixUpper)) {
+        const seq = parseInt(agenda.split('-').pop(), 10) || 0;
+        if (seq > maxSeq) maxSeq = seq;
+      }
+    }
+    return `${prefix}-${yearStr}-${String(maxSeq + 1).padStart(3, '0')}`;
+  },
+
   // Initialize and load from server
   async init() {
     try {
@@ -234,9 +380,11 @@ const Store = {
 
     if (!savedData) {
       const newId = (this.state.surat_masuk.length ? Math.max(...this.state.surat_masuk.map(s => s.id)) : 0) + 1;
+      const tglDiterima = data.tgl_diterima || App.getTodayDate();
+      const targetYear = this.extractValidYear(tglDiterima) || this.getCurrentYear();
       savedData = {
         id: newId,
-        no_agenda: data.no_agenda || `SM-${new Date().getFullYear()}-${String(newId).padStart(3, '0')}`,
+        no_agenda: data.no_agenda || this.getNextAgendaNumber('SM', this.state.surat_masuk, 'SM', targetYear),
         no_surat_pengirim: data.no_surat_pengirim || '',
         instansi_pengirim: data.instansi_pengirim || '',
         kode_internal: data.kode_internal || '800',
@@ -432,9 +580,11 @@ const Store = {
 
     if (!savedData) {
       const newId = (this.state.surat_keluar.length ? Math.max(...this.state.surat_keluar.map(s => s.id)) : 0) + 1;
+      const tglSurat = data.tgl_surat || App.getTodayDate();
+      const targetYear = this.extractValidYear(tglSurat) || this.getCurrentYear();
       savedData = {
         id: newId,
-        no_agenda: data.no_agenda || `SK-${new Date().getFullYear()}-${String(newId).padStart(3, '0')}`,
+        no_agenda: data.no_agenda || this.getNextAgendaNumber('SK', this.state.surat_keluar, 'SK', targetYear),
         bidang_pembuat: data.bidang_pembuat || 'Bidang Terkait',
         kode_usulan_bidang: data.kode_usulan_bidang || data.kode_klasifikasi || '000',
         kode_klasifikasi: data.kode_klasifikasi || '000',
@@ -522,12 +672,13 @@ const Store = {
 
     if (!savedData) {
       const newId = (this.state.surat_tugas.length ? Math.max(...this.state.surat_tugas.map(s => s.id)) : 0) + 1;
-      const romawi = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-      const bulan = romawi[new Date().getMonth()];
-      const tahun = new Date().getFullYear();
+      const tglBerangkat = data.tgl_berangkat || App.getTodayDate();
+      const tahun = this.extractValidYear(tglBerangkat) || this.getCurrentYear();
+      const bulan = this.getMonthRomawi(tglBerangkat);
+      const nextUrut = this.getNextUrutNumber(this.state.surat_tugas, 'SPT', tahun);
       savedData = {
         id: newId,
-        no_surat_tugas: data.no_surat_tugas || `800.1.11.1/${String(newId).padStart(3, '0')}/BKPSDM/${bulan}/${tahun}`,
+        no_surat_tugas: data.no_surat_tugas || `800.1.11.1/${String(nextUrut).padStart(3, '0')}/BKPSDM/${bulan}/${tahun}`,
         bidang_pengusul: data.bidang_pengusul || 'Bidang Pengadaan, Pemberhentian, Kinerja, dan Informasi Kepegawaian',
         kode_klasifikasi: '800.1.11.1',
         nama_klasifikasi: 'Surat Perintah Dinas/Surat Tugas',
